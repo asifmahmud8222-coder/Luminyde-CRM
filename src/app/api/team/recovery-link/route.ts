@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
     const { data, error } = await service.auth.admin.generateLink({
       type: "recovery",
       email,
-      options: { redirectTo: `${appBaseUrl()}/` },
+      options: { redirectTo: `${appBaseUrl(request)}/` },
     });
     if (error || !data?.properties?.action_link) {
       return NextResponse.json({ error: error?.message || "Could not generate a password reset link." }, { status: 400 });

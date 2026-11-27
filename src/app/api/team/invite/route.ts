@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     if (name.length < 2 || name.length > 120) return NextResponse.json({ error: "Enter a name between 2 and 120 characters." }, { status: 400 });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: "Enter a valid work email address." }, { status: 400 });
     const service = createServiceClient();
-    const redirectTo = `${appBaseUrl()}/`;
+    const redirectTo = `${appBaseUrl(request)}/`;
     const { data, error } = await service.auth.admin.inviteUserByEmail(email, { data: { full_name: name }, redirectTo });
     if (!error) return NextResponse.json({ invited: true, userId: data.user?.id });
 

@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  images: {
+    unoptimized: true,
+  },
   turbopack: {
     root: process.cwd(),
   },
@@ -12,3 +15,5 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+
+void import("@opennextjs/cloudflare").then((m) => m.initOpenNextCloudflareForDev());

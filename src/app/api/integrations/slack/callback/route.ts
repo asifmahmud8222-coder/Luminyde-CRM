@@ -4,12 +4,12 @@ import { appBaseUrl, encryptToken, oauthCookieOptions, verifyAndConsumeOAuthStat
 import { createServiceClient, createSessionClient, isServerSupabaseConfigured } from "@/lib/server/supabase";
 
 export async function GET(request: NextRequest) {
-  const base = appBaseUrl();
+  const base = appBaseUrl(request);
   const state = request.nextUrl.searchParams.get("state");
   const code = request.nextUrl.searchParams.get("code");
   const expectedState = request.cookies.get("crm-slack-oauth-state")?.value;
   const clearCookie = (response: NextResponse) => {
-    response.cookies.set("crm-slack-oauth-state", "", { ...oauthCookieOptions(), maxAge: 0 });
+    response.cookies.set("crm-slack-oauth-state", "", { ...oauthCookieOptions(request), maxAge: 0 });
     return response;
   };
 
@@ -26,8 +26,9 @@ export async function GET(request: NextRequest) {
     return clearCookie(NextResponse.redirect(new URL(`/settings?integration_error=${encodeURIComponent(`Slack access was not granted: ${slackError}`)}`, base)));
   }
 
-  if (!code || !isServerSupabaseConfigured() || !process.env.SLACK_CLIENT_ID || !process.env.SLACK_CLIENT_SECRET || !process.env.SLACK_REDIRECT_URI) {
-    return clearCookie(NextResponse.redirect(new URL("/settings?integration_error=Slack configuration missing in .env.local", base)));
+  const redirectUri = (process.env.SLACK_REDIRECT_URI || `${base}/api/integrations/slack/callback`).trim();
+  if (!code || !isServerSupabaseConfigured() || !process.env.SLACK_CLIENT_ID || !process.env.SLACK_CLIENT_SECRET || !redirectUri) {
+    return clearCookie(NextResponse.redirect(new URL("/settings?integration_error=Slack configuration missing in environment variables", base)));
   }
 
   try {
@@ -38,7 +39,6 @@ export async function GET(request: NextRequest) {
       return clearCookie(NextResponse.redirect(new URL("/settings?integration_error=User session expired during authentication. Please refresh and try again.", base)));
     }
 
-    const redirectUri = process.env.SLACK_REDIRECT_URI;
     const form = new URLSearchParams({
       code,
       client_id: process.env.SLACK_CLIENT_ID,

@@ -106,8 +106,13 @@ function readLocalWorkspaceSettings(): WorkspaceSettings {
   }
 }
 
-function writeLocalWorkspaceSettings(settings: WorkspaceSettings) {
-  fs.writeFileSync(LOCAL_SETTINGS_PATH, JSON.stringify(settings, null, 2) + "\n", "utf8");
+function writeLocalWorkspaceSettings(settings: WorkspaceSettings): boolean {
+  try {
+    fs.writeFileSync(LOCAL_SETTINGS_PATH, JSON.stringify(settings, null, 2) + "\n", "utf8");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function mapRow(row: Record<string, unknown>, localFallback?: WorkspaceSettings): WorkspaceSettings {
@@ -193,7 +198,10 @@ export async function saveWorkspaceSettings(patch: Partial<WorkspaceSettings>): 
 
     if (error && isMissingColumnError(error)) {
       const retry = await service.from("workspace_settings").upsert(baseRow).select("*").single();
-      writeLocalWorkspaceSettings(next);
+      const savedLocally = writeLocalWorkspaceSettings(next);
+      if (!savedLocally && next.logoUrl) {
+        throw new Error("Run supabase/migrations/0006_workspace_settings.sql in Supabase so custom logos can be saved in production.");
+      }
       if (!retry.error && retry.data) {
         return mapRow(retry.data as Record<string, unknown>, next);
       }
@@ -201,6 +209,14 @@ export async function saveWorkspaceSettings(patch: Partial<WorkspaceSettings>): 
 
     if (error && !isMissingSchemaError(error)) {
       throw new Error(error.message);
+    }
+
+    if (error && isMissingSchemaError(error)) {
+      const savedLocally = writeLocalWorkspaceSettings(next);
+      if (!savedLocally) {
+        throw new Error("Supabase table public.workspace_settings is missing. Run supabase/migrations/0006_workspace_settings.sql in your Supabase SQL editor.");
+      }
+      return next;
     }
   }
 

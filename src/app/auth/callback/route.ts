@@ -4,7 +4,7 @@ import { createSessionClient, isServerSupabaseConfigured } from "@/lib/server/su
 import { appBaseUrl } from "@/lib/server/tokens";
 
 export async function GET(request: NextRequest) {
-  const base = appBaseUrl();
+  const base = appBaseUrl(request);
   if (!isServerSupabaseConfigured()) {
     return NextResponse.redirect(new URL("/", base));
   }
