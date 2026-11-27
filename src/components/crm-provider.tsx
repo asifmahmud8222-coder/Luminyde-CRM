@@ -200,7 +200,9 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
       supabase.from("comment_mentions").select("comment_id,profile_id"),
       supabase.from("revenue_products").select("*").order("name"),
       fetchAllRevenueRows(supabase),
-      fetch("/api/workspace").then(async (res) => (res.ok ? (await res.json() as WorkspaceSettings) : null)).catch(() => null),
+      fetch("/api/workspace", {
+        headers: authData.session?.access_token ? { Authorization: `Bearer ${authData.session.access_token}` } : undefined,
+      }).then(async (res) => (res.ok ? (await res.json() as WorkspaceSettings) : null)).catch(() => null),
     ]);
     if (workspaceRes) {
       setFormattingPreferences({ timezone: workspaceRes.timezone, currency: workspaceRes.currency });
@@ -820,13 +822,35 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
 
   const updateWorkspace = useCallback(async (patch: Partial<WorkspaceSettings>): Promise<WorkspaceSettings> => {
     if (isSupabaseConfigured) {
+      let accessToken = session?.access_token ?? "";
+      if (!accessToken) {
+        const supabase = getSupabaseBrowserClient();
+        const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
+        accessToken = data.session?.access_token ?? "";
+      }
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
       const response = await fetch("/api/workspace", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        method: "POST",
+        headers,
         body: JSON.stringify(patch),
       });
-      const result = await response.json().catch(() => ({})) as WorkspaceSettings & { error?: string };
-      if (!response.ok) throw new Error(result.error || "Could not save workspace settings.");
+      const rawText = await response.text();
+      let parsed: Partial<WorkspaceSettings> & { error?: string } = {};
+      try {
+        parsed = rawText ? (JSON.parse(rawText) as Partial<WorkspaceSettings> & { error?: string }) : {};
+      } catch {
+        parsed = {};
+      }
+      if (!response.ok) {
+        const fallback = rawText && !rawText.trim().startsWith("<")
+          ? rawText.trim().slice(0, 180)
+          : `Could not save workspace settings (HTTP ${response.status}).`;
+        throw new Error(parsed.error || fallback);
+      }
+      const result = parsed as WorkspaceSettings;
       setFormattingPreferences({ timezone: result.timezone, currency: result.currency });
       setWorkspace(result);
       return result;
@@ -835,7 +859,7 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     setFormattingPreferences({ timezone: next.timezone, currency: next.currency });
     setWorkspace(next);
     return next;
-  }, [workspace]);
+  }, [session?.access_token, workspace]);
 
   const currentUser = crm.users.find((user) => user.id === crm.currentUserId) ?? crm.users[0];
   const value = useMemo<CRMContextValue>(() => ({

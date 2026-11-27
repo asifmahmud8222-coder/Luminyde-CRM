@@ -13,5 +13,8 @@
       "binding": "WORKER_SELF_REFERENCE",
       "service": "luminyde-crm"
     }
-  ]
+  ],
+  "observability": {
+    "enabled": true
+  }
 }

@@ -30,16 +30,27 @@ export function createServiceClient(): SupabaseClient {
   return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 }
 
-export async function getAuthenticatedUser(): Promise<{ user: User | null; client: Awaited<ReturnType<typeof createSessionClient>> | null }> {
+export async function getAuthenticatedUser(request?: Request): Promise<{ user: User | null; client: Awaited<ReturnType<typeof createSessionClient>> | null }> {
   if (!isServerSupabaseConfigured()) return { user: null, client: null };
   const client = await createSessionClient();
+  const authHeader = request?.headers.get("authorization");
+  const bearerToken = authHeader && /^bearer\s+/i.test(authHeader) ? authHeader.replace(/^bearer\s+/i, "").trim() : "";
+
   const { data } = await client.auth.getUser();
-  return { user: data.user, client };
+  if (data.user) return { user: data.user, client };
+
+  if (bearerToken) {
+    const bearerResult = await client.auth.getUser(bearerToken);
+    if (bearerResult.data.user) {
+      return { user: bearerResult.data.user, client };
+    }
+  }
+  return { user: null, client };
 }
 
 export async function isAdministrator(userId: string) {
   const service = createServiceClient();
   const { data, error } = await service.from("profiles").select("role").eq("id", userId).maybeSingle();
-  if (error) throw error;
+  if (error) throw new Error(error.message || "Could not verify administrator permissions.");
   return data?.role === "admin";
 }

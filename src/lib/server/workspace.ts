@@ -4,7 +4,9 @@ import { createServiceClient, isServerSupabaseConfigured } from "@/lib/server/su
 import { DEFAULT_WORKSPACE_SETTINGS, LEAD_STAGES } from "@/lib/seed";
 import type { LeadStage, WorkspaceCurrency, WorkspaceSettings } from "@/lib/types";
 
-const LOCAL_SETTINGS_PATH = path.join(process.cwd(), ".workspace-settings.json");
+function getLocalSettingsPath() {
+  return path.join(process.cwd(), ".workspace-settings.json");
+}
 const VALID_CURRENCIES: WorkspaceCurrency[] = ["INR", "USD", "EUR", "GBP"];
 
 function isValidTimeZone(zone: string) {
@@ -98,8 +100,9 @@ function isMissingColumnError(error: { code?: string; message?: string } | null 
 
 function readLocalWorkspaceSettings(): WorkspaceSettings {
   try {
-    if (!fs.existsSync(LOCAL_SETTINGS_PATH)) return { ...DEFAULT_WORKSPACE_SETTINGS };
-    const parsed = JSON.parse(fs.readFileSync(LOCAL_SETTINGS_PATH, "utf8")) as Partial<WorkspaceSettings>;
+    const localPath = getLocalSettingsPath();
+    if (!fs.existsSync(localPath)) return { ...DEFAULT_WORKSPACE_SETTINGS };
+    const parsed = JSON.parse(fs.readFileSync(localPath, "utf8")) as Partial<WorkspaceSettings>;
     return sanitizeWorkspaceSettings(parsed, DEFAULT_WORKSPACE_SETTINGS);
   } catch {
     return { ...DEFAULT_WORKSPACE_SETTINGS };
@@ -108,7 +111,7 @@ function readLocalWorkspaceSettings(): WorkspaceSettings {
 
 function writeLocalWorkspaceSettings(settings: WorkspaceSettings): boolean {
   try {
-    fs.writeFileSync(LOCAL_SETTINGS_PATH, JSON.stringify(settings, null, 2) + "\n", "utf8");
+    fs.writeFileSync(getLocalSettingsPath(), JSON.stringify(settings, null, 2) + "\n", "utf8");
     return true;
   } catch {
     return false;
@@ -130,13 +133,14 @@ function mapRow(row: Record<string, unknown>, localFallback?: WorkspaceSettings)
 }
 
 export async function getWorkspaceSettings(): Promise<WorkspaceSettings> {
-  const local = readLocalWorkspaceSettings();
   if (isServerSupabaseConfigured() && process.env.SUPABASE_SERVICE_ROLE_KEY) {
     try {
       const service = createServiceClient();
       const { data, error } = await service.from("workspace_settings").select("*").eq("id", "default").maybeSingle();
       if (!error && data) {
-        return mapRow(data as Record<string, unknown>, local);
+        const row = data as Record<string, unknown>;
+        const needsLocalLogo = !Object.prototype.hasOwnProperty.call(row, "logo_url");
+        return mapRow(row, needsLocalLogo ? readLocalWorkspaceSettings() : undefined);
       }
       if (error && !isMissingSchemaError(error)) {
         throw error;
@@ -147,7 +151,7 @@ export async function getWorkspaceSettings(): Promise<WorkspaceSettings> {
       }
     }
   }
-  return local;
+  return readLocalWorkspaceSettings();
 }
 
 export async function saveWorkspaceSettings(patch: Partial<WorkspaceSettings>): Promise<WorkspaceSettings> {
