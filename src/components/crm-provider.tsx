@@ -169,6 +169,10 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
   const [passwordSetupMode, setPasswordSetupModeState] = useState<PasswordSetupMode>(null);
   const [authNotice, setAuthNotice] = useState<AuthNotice>(null);
   const passwordSetupModeRef = useRef<PasswordSetupMode>(null);
+  const loadedUserIdRef = useRef<string | null>(null);
+  const hasLoadedRef = useRef(false);
+  const loadErrorRef = useRef("");
+  const bootstrappedRef = useRef(false);
 
   const updatePasswordSetupMode = useCallback((mode: PasswordSetupMode) => {
     passwordSetupModeRef.current = mode;
@@ -183,8 +187,16 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) return;
     const { data: authData, error: authError } = await supabase.auth.getSession();
     if (authError) throw authError;
-    setSession(authData.session);
-    if (!authData.session) {
+    const nextSession = authData.session;
+    setSession((prev) =>
+      prev?.user.id === nextSession?.user.id && prev?.access_token === nextSession?.access_token
+        ? prev
+        : nextSession,
+    );
+    if (!nextSession) {
+      loadedUserIdRef.current = null;
+      hasLoadedRef.current = false;
+      loadErrorRef.current = "";
       setCRM(cloneSeed());
       setLoadError("");
       setLoadWarning("");
@@ -241,6 +253,9 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
       revenueProducts: (products.data ?? []).map((row) => mapRevenueProduct(row as Record<string, unknown>)),
       revenues: (revenues.data ?? []).map((row) => mapRevenue(row)),
     });
+    loadedUserIdRef.current = authData.session.user.id;
+    hasLoadedRef.current = true;
+    loadErrorRef.current = "";
     setLoadError("");
     setLoaded(true);
   }, []);
@@ -282,16 +297,39 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
       if (event === "PASSWORD_RECOVERY") {
         updatePasswordSetupMode("recovery");
       }
-      setSession(nextSession);
       if (nextSession) {
-        setLoaded(false);
+        setSession((prev) =>
+          prev?.user.id === nextSession.user.id && prev?.access_token === nextSession.access_token
+            ? prev
+            : nextSession,
+        );
+        const sameLoadedUser =
+          hasLoadedRef.current
+          && loadedUserIdRef.current === nextSession.user.id
+          && !loadErrorRef.current;
+        if (sameLoadedUser) {
+          return;
+        }
+        if (!bootstrappedRef.current && event === "INITIAL_SESSION") {
+          return;
+        }
+        if (loadedUserIdRef.current !== nextSession.user.id) {
+          setLoaded(false);
+        }
+        loadErrorRef.current = "";
         setLoadError("");
         void refresh().catch((error) => {
           if (!alive) return;
-          setLoadError(getOperationErrorMessage(error, "Could not load CRM data from Supabase."));
+          const message = getOperationErrorMessage(error, "Could not load CRM data from Supabase.");
+          loadErrorRef.current = message;
+          setLoadError(message);
           setLoaded(true);
         });
       } else {
+        loadedUserIdRef.current = null;
+        hasLoadedRef.current = false;
+        loadErrorRef.current = "";
+        setSession(null);
         if (event === "SIGNED_OUT") {
           updatePasswordSetupMode(null);
         }
@@ -382,7 +420,9 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
         await refresh();
       } catch (error) {
         if (!alive) return;
-        setLoadError(getOperationErrorMessage(error, "Could not load CRM data from Supabase."));
+        const message = getOperationErrorMessage(error, "Could not load CRM data from Supabase.");
+        loadErrorRef.current = message;
+        setLoadError(message);
         setLoaded(true);
       }
 
@@ -405,7 +445,10 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (alive) setAuthReady(true);
+      if (alive) {
+        bootstrappedRef.current = true;
+        setAuthReady(true);
+      }
     }
 
     void bootstrapAuthFromUrl();
@@ -430,14 +473,20 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) throw new Error("Supabase is not configured.");
     updatePasswordSetupMode(null);
     setAuthNotice(null);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    loadErrorRef.current = "";
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
-    await refresh();
+    if (!hasLoadedRef.current || loadedUserIdRef.current !== data.session?.user.id) {
+      await refresh();
+    }
   }, [refresh, updatePasswordSetupMode]);
 
   const signOut = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
     updatePasswordSetupMode(null);
+    loadedUserIdRef.current = null;
+    hasLoadedRef.current = false;
+    loadErrorRef.current = "";
     if (supabase) {
       const { error } = await supabase.auth.signOut();
       if (error) {
