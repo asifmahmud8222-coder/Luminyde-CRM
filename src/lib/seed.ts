@@ -19,11 +19,13 @@ function istCalendarDate(date: Date) {
 const stages: LeadStage[] = [
   "Created",
   "Prospects",
+  "Contacted",
   "Qualified",
   "Not Interested",
   "Interested",
   "Demo Booked",
   "Won",
+  "Lost",
 ];
 
 export const LEAD_SOURCES = ["Website", "Referral", "LinkedIn", "Event", "Manual entry", "Other"] as const;

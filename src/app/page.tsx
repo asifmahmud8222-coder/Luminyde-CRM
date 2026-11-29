@@ -16,7 +16,7 @@ export default function DashboardPage() {
   const todayTasks = pending.filter((task) => formatRelativeDay(task.dueAt) === "Today");
   const newThisWeek = leads.filter((lead) => Date.now() - new Date(lead.createdAt).getTime() < 7 * 86400000).length;
   const wonCount = leads.filter((lead) => lead.stage === "Won").length;
-  const openCount = leads.filter((lead) => !["Won", "Not Interested"].includes(lead.stage)).length;
+  const openCount = leads.filter((lead) => !["Won", "Not Interested", "Lost"].includes(lead.stage)).length;
   const winRate = leads.length ? Math.round((wonCount / leads.length) * 100) : 0;
   const leadMap = new Map(leads.map((lead) => [lead.id, lead]));
   const stageCounts = LEAD_STAGES.map((stage) => ({ stage, count: leads.filter((lead) => lead.stage === stage).length }));

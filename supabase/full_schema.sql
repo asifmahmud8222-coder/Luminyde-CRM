@@ -10,7 +10,7 @@ do $$
 begin
   if not exists (select 1 from pg_type where typname = 'lead_stage') then
     create type public.lead_stage as enum (
-      'Created', 'Prospects', 'Qualified', 'Not Interested', 'Interested', 'Demo Booked', 'Won'
+      'Created', 'Prospects', 'Contacted', 'Qualified', 'Not Interested', 'Interested', 'Demo Booked', 'Won', 'Lost'
     );
   end if;
   if not exists (select 1 from pg_type where typname = 'task_status') then
@@ -23,6 +23,9 @@ begin
     create type public.integration_provider as enum ('slack', 'google');
   end if;
 end $$;
+
+alter type public.lead_stage add value if not exists 'Contacted' after 'Prospects';
+alter type public.lead_stage add value if not exists 'Lost' after 'Won';
 
 -- 2. CORE TABLES
 create table if not exists public.profiles (

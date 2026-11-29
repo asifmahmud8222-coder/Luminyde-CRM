@@ -224,11 +224,13 @@ a { color: inherit; text-decoration: none; }
 .stage-count { color: var(--muted); text-align: right; font-size: 13px; font-weight: 700; }
 .stage-created { --stage-color: #475569; --stage-bg: #F1F5F9; }
 .stage-prospects { --stage-color: #64748B; --stage-bg: #F1F5F9; }
+.stage-contacted { --stage-color: #0284C7; --stage-bg: #E0F2FE; }
 .stage-qualified { --stage-color: #2563EB; --stage-bg: #EFF6FF; }
 .stage-not-interested { --stage-color: #DC2626; --stage-bg: #FEF2F2; }
 .stage-interested { --stage-color: #D97706; --stage-bg: #FFFBEB; }
 .stage-demo-booked { --stage-color: #7C3AED; --stage-bg: #F5F3FF; }
 .stage-won { --stage-color: #17824E; --stage-bg: #E9F7F0; }
+.stage-lost { --stage-color: #9F1239; --stage-bg: #FFF1F2; }
 .stage-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 9px; border-radius: 6px; background: var(--stage-bg); color: var(--stage-color); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .stage-pill .stage-dot { width: 6px; height: 6px; background: currentColor; }
 .task-list { display: grid; }

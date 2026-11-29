@@ -1,11 +1,13 @@
 export type LeadStage =
   | "Created"
   | "Prospects"
+  | "Contacted"
   | "Qualified"
   | "Not Interested"
   | "Interested"
   | "Demo Booked"
-  | "Won";
+  | "Won"
+  | "Lost";
 
 export type TaskStatus = "Pending" | "Completed" | "Cancelled";
 export type UserRole = "admin" | "member";

@@ -24,11 +24,13 @@ export function currencySymbol(currency: WorkspaceCurrency = activeCurrency): st
 export const stageClass: Record<LeadStage, string> = {
   Created: "stage-created",
   Prospects: "stage-prospects",
+  Contacted: "stage-contacted",
   Qualified: "stage-qualified",
   "Not Interested": "stage-not-interested",
   Interested: "stage-interested",
   "Demo Booked": "stage-demo-booked",
   Won: "stage-won",
+  Lost: "stage-lost",
 };
 
 export function initials(name: string) {
