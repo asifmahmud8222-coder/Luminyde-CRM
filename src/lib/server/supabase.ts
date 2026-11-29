@@ -30,22 +30,36 @@ export function createServiceClient(): SupabaseClient {
   return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 }
 
-export async function getAuthenticatedUser(request?: Request): Promise<{ user: User | null; client: Awaited<ReturnType<typeof createSessionClient>> | null }> {
-  if (!isServerSupabaseConfigured()) return { user: null, client: null };
+export function createTokenClient(accessToken: string): SupabaseClient {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error("Supabase client credentials are not configured.");
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${accessToken}` } },
+  });
+}
+
+export async function getAuthenticatedUser(request?: Request): Promise<{ user: User | null; client: Awaited<ReturnType<typeof createSessionClient>> | null; accessToken: string | null }> {
+  if (!isServerSupabaseConfigured()) return { user: null, client: null, accessToken: null };
   const client = await createSessionClient();
   const authHeader = request?.headers.get("authorization");
   const bearerToken = authHeader && /^bearer\s+/i.test(authHeader) ? authHeader.replace(/^bearer\s+/i, "").trim() : "";
 
-  const { data } = await client.auth.getUser();
-  if (data.user) return { user: data.user, client };
-
   if (bearerToken) {
     const bearerResult = await client.auth.getUser(bearerToken);
     if (bearerResult.data.user) {
-      return { user: bearerResult.data.user, client };
+      return { user: bearerResult.data.user, client, accessToken: bearerToken };
     }
   }
-  return { user: null, client };
+
+  const { data } = await client.auth.getUser();
+  if (data.user) {
+    const { data: sessionData } = await client.auth.getSession().catch(() => ({ data: { session: null } }));
+    return { user: data.user, client, accessToken: sessionData.session?.access_token ?? null };
+  }
+
+  return { user: null, client, accessToken: null };
 }
 
 export async function isAdministrator(userId: string) {

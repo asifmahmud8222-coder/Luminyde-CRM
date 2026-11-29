@@ -6,6 +6,9 @@ import { BellRing, Check, CircleHelp, Copy, Globe2, KeyRound, LockKeyhole, LogOu
 import { useCRM } from "@/components/crm-provider";
 import { Avatar, Button, Input, PageHeader, Select } from "@/components/ui";
 import { WorkspaceSettingsDialog } from "@/components/workspace-settings-dialog";
+import { getOperationErrorMessage } from "@/lib/error-message";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import type { UserRole } from "@/lib/types";
 
 interface IntegrationState {
   slack: boolean;
@@ -41,8 +44,11 @@ export default function SettingsPage() {
   const [showInvite, setShowInvite] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<UserRole>("member");
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteError, setInviteError] = useState("");
+  const [roleError, setRoleError] = useState("");
+  const [pendingRole, setPendingRole] = useState<{ userId: string; role: UserRole } | null>(null);
   const [notice, setNotice] = useState("");
   const [generatingLinkFor, setGeneratingLinkFor] = useState<string | null>(null);
   const [generatedLink, setGeneratedLink] = useState<{ title: string; subtitle: string; url: string } | null>(null);
@@ -90,10 +96,19 @@ export default function SettingsPage() {
     if (message || error) window.history.replaceState({}, "", "/settings");
   }, [refresh]);
 
-  async function changeRole(userId: string, role: "admin" | "member") {
+  async function changeRole(userId: string, role: UserRole) {
     setInviteError("");
-    try { await updateMemberRole(userId, role); }
-    catch (cause) { setInviteError(cause instanceof Error ? cause.message : "Could not update that role."); }
+    setRoleError("");
+    setPendingRole({ userId, role });
+    const targetUser = users.find((item) => item.id === userId);
+    try {
+      await updateMemberRole(userId, role);
+      setNotice(`${targetUser?.name ?? "Team member"} is now ${role === "admin" ? "an Administrator" : "a Team member"}.`);
+    } catch (cause) {
+      setRoleError(getOperationErrorMessage(cause, "Could not update that role."));
+    } finally {
+      setPendingRole(null);
+    }
   }
 
   async function syncSlackMembers() {
@@ -147,11 +162,17 @@ export default function SettingsPage() {
   async function generateResetLink(userId: string, targetEmail: string, targetName: string) {
     setGeneratingLinkFor(userId);
     setInviteError("");
+    setRoleError("");
     setCopiedLink(false);
     try {
+      const supabase = getSupabaseBrowserClient();
+      const { data: sessionData } = await supabase?.auth.getSession() ?? { data: { session: null } };
+      const accessToken = sessionData.session?.access_token ?? "";
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
       const response = await fetch("/api/team/recovery-link", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ email: targetEmail }),
       });
       const result = await response.json().catch(() => ({})) as { actionLink?: string; error?: string };
@@ -171,22 +192,28 @@ export default function SettingsPage() {
   }
 
   async function submitInvite(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setInviteBusy(true); setInviteError(""); setCopiedLink(false);
+    event.preventDefault(); setInviteBusy(true); setInviteError(""); setRoleError(""); setCopiedLink(false);
     try {
-      const result = await inviteMember(name.trim(), email.trim());
+      const trimmedName = name.trim();
+      const trimmedEmail = email.trim();
+      const result = await inviteMember(trimmedName, trimmedEmail, inviteRole);
+      const roleLabel = (result?.role ?? inviteRole) === "admin" ? "Administrator" : "Team member";
       if (result && result.actionLink) {
         setGeneratedLink({
-          title: `Invitation link for ${name.trim()}`,
-          subtitle: `Supabase's built-in email limit was reached, so share this direct invite link with ${email.trim()}.`,
+          title: `Invitation link for ${trimmedName}`,
+          subtitle: `Supabase's built-in email limit was reached, so share this direct ${roleLabel} invite link with ${trimmedEmail}.`,
           url: result.actionLink,
         });
-        setNotice(`Account created for ${email.trim()}. Share the invite link directly.`);
+        setNotice(`Account created for ${trimmedEmail} (${roleLabel}). Share the invite link directly.`);
       } else {
-        setNotice(remoteMode ? `An invitation was sent to ${email}.` : `${name} was added to the local demo team.`);
+        setNotice(remoteMode ? `An invitation was sent to ${trimmedEmail} as ${roleLabel}.` : `${trimmedName} was added to the local demo team as ${roleLabel}.`);
       }
-      setName(""); setEmail(""); setShowInvite(false);
+      if (result?.roleWarning) {
+        setRoleError(result.roleWarning);
+      }
+      setName(""); setEmail(""); setInviteRole("member"); setShowInvite(false);
     }
-    catch (cause) { setInviteError(cause instanceof Error ? cause.message : "Could not invite this team member."); }
+    catch (cause) { setInviteError(getOperationErrorMessage(cause, "Could not invite this team member.")); }
     finally { setInviteBusy(false); }
   }
 
@@ -207,9 +234,12 @@ export default function SettingsPage() {
                   {syncingSlack ? "Syncing…" : "Sync Slack"}
                 </Button>
               )}
-              <Button size="sm" icon={<UserPlus size={13} />} onClick={() => setShowInvite(true)}>Invite member</Button>
+              {currentUser.role === "admin" && (
+                <Button size="sm" icon={<UserPlus size={13} />} onClick={() => setShowInvite(true)}>Invite member</Button>
+              )}
             </div>
           </div>
+          {roleError && <div className="team-inline-error">{roleError}</div>}
           <div className="panel-body team-list">
             {users.map((user) => (
               <div className="member-row" key={user.id}>
@@ -284,7 +314,13 @@ export default function SettingsPage() {
                   {user.id === currentUser.id && user.role === "admin" ? (
                     <span className="role-label admin-role"><ShieldCheck size={12} />Administrator</span>
                   ) : currentUser.role === "admin" ? (
-                    <Select className="role-select" value={user.role} onChange={(e) => void changeRole(user.id, e.target.value as "admin" | "member")}>
+                    <Select
+                      aria-label={`Role for ${user.name}`}
+                      className="role-select"
+                      disabled={pendingRole?.userId === user.id}
+                      value={pendingRole?.userId === user.id ? pendingRole.role : user.role}
+                      onChange={(e) => void changeRole(user.id, e.target.value as UserRole)}
+                    >
                       <option value="member">Team member</option>
                       <option value="admin">Administrator</option>
                     </Select>
@@ -338,7 +374,7 @@ export default function SettingsPage() {
         <div className="settings-note subtle-note"><CircleHelp size={15} /><span>For production sign-in, import the database migration and add the required values from <code>.env.example</code>.</span></div>
       </aside>
     </section>
-    {showInvite && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowInvite(false); }}><div className="modal" role="dialog" aria-modal="true" aria-label="Invite a team member"><div className="modal-head"><div><h2>Invite a team member</h2><p>Give a colleague access to the customer workspace.</p></div><button className="icon-button" onClick={() => setShowInvite(false)} aria-label="Close">×</button></div><form className="form-grid one-column" onSubmit={submitInvite}><label className="form-field"><span>Full name</span><Input required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" /></label><label className="form-field"><span>Work email</span><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" /></label>{inviteError && <div className="form-error">{inviteError}</div>}<div className="invite-role-note"><UsersRound size={14} />New members are added with the Team Member role.</div><div className="modal-actions"><Button type="button" onClick={() => setShowInvite(false)}>Cancel</Button><Button variant="primary" disabled={inviteBusy}>{inviteBusy ? "Sending…" : remoteMode ? "Send invitation" : "Add to demo team"}</Button></div></form></div></div>}
+    {showInvite && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowInvite(false); }}><div className="modal" role="dialog" aria-modal="true" aria-label="Invite a team member"><div className="modal-head"><div><h2>Invite a team member</h2><p>Give a colleague access to the customer workspace.</p></div><button className="icon-button" onClick={() => setShowInvite(false)} aria-label="Close">×</button></div><form className="form-grid one-column" onSubmit={submitInvite}><label className="form-field"><span>Full name</span><Input required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" /></label><label className="form-field"><span>Work email</span><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" /></label><label className="form-field"><span>Role</span><Select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as UserRole)}><option value="member">Team member</option><option value="admin">Administrator</option></Select></label>{inviteError && <div className="form-error">{inviteError}</div>}<div className="invite-role-note"><UsersRound size={14} />{inviteRole === "admin" ? "Administrators can manage all leads, team roles, products, and workspace settings." : "Team members can manage assigned leads and their own revenue records."}</div><div className="modal-actions"><Button type="button" onClick={() => setShowInvite(false)}>Cancel</Button><Button variant="primary" disabled={inviteBusy}>{inviteBusy ? "Sending…" : remoteMode ? "Send invitation" : "Add to demo team"}</Button></div></form></div></div>}
     {generatedLink && (
       <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setGeneratedLink(null); }}>
         <div className="modal" role="dialog" aria-modal="true" aria-label={generatedLink.title}>

@@ -73,7 +73,7 @@ interface CRMContextValue extends CRMState {
   addRevenue: (input: RevenueInput) => Promise<RevenueEntry>;
   updateRevenueStatus: (id: string, status: RevenueEntry["status"]) => Promise<void>;
   updateMemberRole: (id: string, role: UserRole) => Promise<void>;
-  inviteMember: (name: string, email: string) => Promise<{ actionLink?: string; emailFallback?: boolean } | void>;
+  inviteMember: (name: string, email: string, role?: UserRole) => Promise<{ actionLink?: string; emailFallback?: boolean; role?: UserRole; roleWarning?: string } | void>;
   workspace: WorkspaceSettings;
   updateWorkspace: (patch: Partial<WorkspaceSettings>) => Promise<WorkspaceSettings>;
 }
@@ -845,61 +845,87 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     setCRM((state) => ({ ...state, revenues: state.revenues.map((item) => item.id === revenueId ? { ...item, status } : item) }));
   }, [crm.currentUserId, crm.revenues, crm.users, refresh, session]);
 
-  const updateMemberRole = useCallback(async (userId: string, role: UserRole) => {
-    if (crm.users.find((user) => user.id === crm.currentUserId)?.role !== "admin") throw new Error("Only administrators can change team roles.");
+  const getAccessToken = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
-    if (supabase && session) {
-      const { error } = await supabase.from("profiles").update({ role }).eq("id", userId);
-      if (error) throw error;
+    const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
+    return data.session?.access_token ?? session?.access_token ?? "";
+  }, [session?.access_token]);
+
+  const postAuthenticatedJson = useCallback(async <T,>(url: string, payload: unknown, fallbackError: string): Promise<T> => {
+    const accessToken = await getAccessToken();
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const rawText = await response.text();
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+    } catch {
+      parsed = {};
+    }
+    if (!response.ok) {
+      const apiError = typeof parsed.error === "string" ? parsed.error : "";
+      const fallback = rawText && !rawText.trim().startsWith("<")
+        ? rawText.trim().slice(0, 180)
+        : `${fallbackError} (HTTP ${response.status}).`;
+      throw new Error(apiError || fallback);
+    }
+    return parsed as T;
+  }, [getAccessToken]);
+
+  const updateMemberRole = useCallback(async (userId: string, role: UserRole) => {
+    if (crm.users.find((user) => user.id === crm.currentUserId)?.role !== "admin") {
+      throw new Error("Only administrators can change team roles.");
+    }
+    if (isSupabaseConfigured) {
+      const result = await postAuthenticatedJson<{ profile: CRMUser }>(
+        "/api/team/role",
+        { userId, role },
+        "Could not update that team role",
+      );
+      setCRM((state) => ({
+        ...state,
+        users: state.users.map((user) => (user.id === userId ? result.profile : user)),
+      }));
       await refresh();
       return;
     }
-    setCRM((state) => ({ ...state, users: state.users.map((user) => user.id === userId ? { ...user, role } : user) }));
-  }, [crm.currentUserId, crm.users, refresh, session]);
+    setCRM((state) => ({ ...state, users: state.users.map((user) => (user.id === userId ? { ...user, role } : user)) }));
+  }, [crm.currentUserId, crm.users, postAuthenticatedJson, refresh]);
 
-  const inviteMember = useCallback(async (name: string, email: string) => {
+  const inviteMember = useCallback(async (name: string, email: string, role: UserRole = "member") => {
     if (isSupabaseConfigured) {
-      const response = await fetch("/api/team/invite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, email }) });
-      const result = await response.json().catch(() => ({})) as { error?: string; actionLink?: string; emailFallback?: boolean };
-      if (!response.ok) throw new Error(result.error || "Invitation could not be sent.");
+      const result = await postAuthenticatedJson<{ actionLink?: string; emailFallback?: boolean; role?: UserRole; roleWarning?: string }>(
+        "/api/team/invite",
+        { name, email, role },
+        "Invitation could not be sent",
+      );
       await refresh();
-      return { actionLink: result.actionLink, emailFallback: result.emailFallback };
+      return {
+        actionLink: result.actionLink,
+        emailFallback: result.emailFallback,
+        role: result.role,
+        roleWarning: result.roleWarning,
+      };
     }
     const palette = ["#7B6EA8", "#3F8290", "#AF7351", "#5E8C62", "#A35F74"];
-    setCRM((state) => ({ ...state, users: [...state.users, { id: id(), name, email, role: "member", color: palette[state.users.length % palette.length], slackUserId: null }] }));
-  }, [refresh]);
+    setCRM((state) => ({ ...state, users: [...state.users, { id: id(), name, email, role, color: palette[state.users.length % palette.length], slackUserId: null }] }));
+    return { role };
+  }, [postAuthenticatedJson, refresh]);
 
   const updateWorkspace = useCallback(async (patch: Partial<WorkspaceSettings>): Promise<WorkspaceSettings> => {
     if (isSupabaseConfigured) {
-      let accessToken = session?.access_token ?? "";
-      if (!accessToken) {
-        const supabase = getSupabaseBrowserClient();
-        const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
-        accessToken = data.session?.access_token ?? "";
-      }
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (accessToken) {
-        headers.Authorization = `Bearer ${accessToken}`;
-      }
-      const response = await fetch("/api/workspace", {
-        method: "POST",
-        headers,
-        body: JSON.stringify(patch),
-      });
-      const rawText = await response.text();
-      let parsed: Partial<WorkspaceSettings> & { error?: string } = {};
-      try {
-        parsed = rawText ? (JSON.parse(rawText) as Partial<WorkspaceSettings> & { error?: string }) : {};
-      } catch {
-        parsed = {};
-      }
-      if (!response.ok) {
-        const fallback = rawText && !rawText.trim().startsWith("<")
-          ? rawText.trim().slice(0, 180)
-          : `Could not save workspace settings (HTTP ${response.status}).`;
-        throw new Error(parsed.error || fallback);
-      }
-      const result = parsed as WorkspaceSettings;
+      const result = await postAuthenticatedJson<WorkspaceSettings>(
+        "/api/workspace",
+        patch,
+        "Could not save workspace settings",
+      );
       setFormattingPreferences({ timezone: result.timezone, currency: result.currency });
       setWorkspace(result);
       return result;
@@ -908,7 +934,7 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     setFormattingPreferences({ timezone: next.timezone, currency: next.currency });
     setWorkspace(next);
     return next;
-  }, [session?.access_token, workspace]);
+  }, [postAuthenticatedJson, workspace]);
 
   const currentUser = crm.users.find((user) => user.id === crm.currentUserId) ?? crm.users[0];
   const value = useMemo<CRMContextValue>(() => ({

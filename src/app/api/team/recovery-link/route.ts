@@ -8,7 +8,7 @@ export async function POST(request: NextRequest) {
   if (!isServerSupabaseConfigured() || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
     return NextResponse.json({ error: "Supabase service access is not configured." }, { status: 503 });
   }
-  const { user } = await getAuthenticatedUser();
+  const { user } = await getAuthenticatedUser(request);
   if (!user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
 
   try {
