@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CalendarClock, Check, Clock3, Edit3, Globe2, Mail, Phone, Plus, QrCode, RotateCcw, Trash2, UserRound } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useCRM } from "@/components/crm-provider";
@@ -15,18 +15,40 @@ import { buildMentionHighlightPattern, formatDate, formatRelativeDay, formatTime
 import { LEAD_STAGES } from "@/lib/seed";
 import type { LeadStage } from "@/lib/types";
 
+const LEADS_RETURN_STORAGE_KEY = "luminyde-crm:leads-return";
+
 export default function LeadDetailPage() {
   const params = useParams<{ id: string }>(); const router = useRouter();
   const { users, leads, tasks, comments, stageHistory, currentUser, updateLead, updateTask, addComment, deleteLeads } = useCRM();
   const [showEdit, setShowEdit] = useState(false); const [showTask, setShowTask] = useState(false);
   const [showPhoneQr, setShowPhoneQr] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false); const [deleteBusy, setDeleteBusy] = useState(false); const [deleteError, setDeleteError] = useState("");
+  const [backHref, setBackHref] = useState("/leads");
+
+  useEffect(() => {
+    try {
+      const stored = window.sessionStorage.getItem(LEADS_RETURN_STORAGE_KEY);
+      if (stored && stored.startsWith("/leads")) {
+        setBackHref(stored);
+        return;
+      }
+      if (document.referrer) {
+        const ref = new URL(document.referrer);
+        if (ref.origin === window.location.origin && ref.pathname === "/leads") {
+          setBackHref(`${ref.pathname}${ref.search}`);
+        }
+      }
+    } catch {
+      // Fallback cleanly to /leads.
+    }
+  }, []);
+
   const lead = leads.find((item) => item.id === params.id);
   const leadTasks = useMemo(() => tasks.filter((task) => task.leadId === params.id).sort((a, b) => a.dueAt.localeCompare(b.dueAt)), [tasks, params.id]);
   const leadComments = useMemo(() => comments.filter((item) => item.leadId === params.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [comments, params.id]);
   const history = useMemo(() => stageHistory.filter((item) => item.leadId === params.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [stageHistory, params.id]);
   const mentionPattern = useMemo(() => buildMentionHighlightPattern(users), [users]);
-  if (!lead) return <><Link href="/leads" className="back-link"><ArrowLeft size={14} />Back to leads</Link><div className="panel"><EmptyState title="Lead not found" description="This customer may have been removed or is not available in this workspace." action={<Button onClick={() => router.push("/leads")}>View all leads</Button>} /></div></>;
+  if (!lead) return <><Link href={backHref} className="back-link"><ArrowLeft size={14} />Back to leads</Link><div className="panel"><EmptyState title="Lead not found" description="This customer may have been removed or is not available in this workspace." action={<Button onClick={() => router.push(backHref)}>View all leads</Button>} /></div></>;
   const owner = users.find((user) => user.id === lead.ownerId);
   const phoneDialUri = `tel:${lead.phone.replace(/[^\d+*#,;]/g, "")}`;
   const canEditLead = currentUser.role === "admin" || lead.ownerId === currentUser.id;
@@ -34,13 +56,13 @@ export default function LeadDetailPage() {
   async function confirmDeleteLead() {
     if (currentUser.role !== "admin") return;
     setDeleteBusy(true); setDeleteError("");
-    try { await deleteLeads([lead!.id]); router.replace("/leads"); }
+    try { await deleteLeads([lead!.id]); router.replace(backHref); }
     catch (cause) { setDeleteError(getOperationErrorMessage(cause, "Could not delete this lead.")); }
     finally { setDeleteBusy(false); }
   }
 
   return <>
-    <Link href="/leads" className="back-link"><ArrowLeft size={14} />All leads</Link>
+    <Link href={backHref} className="back-link"><ArrowLeft size={14} />All leads</Link>
     <div className="profile-top"><div className="profile-avatar">{initials(lead.name)}</div><div className="profile-info"><div className="eyebrow">Customer profile</div><h1>{lead.name}</h1><div className="profile-subtitle">{lead.company || "Not provided"}<span>·</span>{lead.source || "Not provided"}<span>·</span><span className={`stage-pill ${stageClass[lead.stage]}`}><i className="stage-dot" />{lead.stage}</span></div></div><div className="profile-actions">{canEditLead && <Button icon={<Edit3 size={14} />} onClick={() => setShowEdit(true)}>Edit lead</Button>}{currentUser.role === "admin" && <Button variant="danger" icon={<Trash2 size={14} />} onClick={() => { setDeleteError(""); setShowDeleteConfirm(true); }}>Delete lead</Button>}<Button variant="primary" icon={<Plus size={14} />} onClick={() => setShowTask(true)}>Add follow-up</Button></div></div>
     <section className="grid detail-grid">
       <div className="grid" style={{ gap: 13 }}>

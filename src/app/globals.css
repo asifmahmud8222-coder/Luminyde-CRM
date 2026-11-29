@@ -303,6 +303,8 @@ a { color: inherit; text-decoration: none; }
 .data-table tbody tr:hover { background: #F8FAFC; }
 .data-table tbody tr.row-selected { background: var(--green-soft); }
 .lead-name-cell { display: flex; align-items: center; gap: 10px; }
+.lead-name-link { color: inherit; text-decoration: none; }
+.lead-name-link:hover b { color: var(--green-dark); text-decoration: underline; text-underline-offset: 3px; }
 .lead-name-copy b,.lead-name-copy small { display: block; }
 .lead-name-copy b { color: var(--ink); font-size: 13.5px; }
 .lead-name-copy small { max-width: 240px; overflow: hidden; margin-top: 2px; color: var(--muted-2); font-size: 12px; text-overflow: ellipsis; }
