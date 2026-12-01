@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Bell, Check, CheckSquare2, ChevronDown, CircleDollarSign, CircleHelp, Command, FileUp, LayoutDashboard, LogOut, Menu, Plus, Search, Settings2, SlidersHorizontal, UsersRound, X } from "lucide-react";
+import { Activity, Bell, Check, CheckSquare2, ChevronDown, CircleDollarSign, CircleHelp, Command, FileUp, FolderKanban, LayoutDashboard, LogOut, Menu, Plus, Search, Settings2, SlidersHorizontal, UsersRound, X } from "lucide-react";
 import { useCRM, type PasswordSetupMode } from "@/components/crm-provider";
 import { Avatar, Button, Input } from "@/components/ui";
 import { LeadFormDialog } from "@/components/lead-form-dialog";
@@ -14,6 +14,7 @@ const navItems = [
   { href: "/leads", label: "All leads", icon: UsersRound },
   { href: "/tasks", label: "Tasks", icon: CheckSquare2 },
   { href: "/revenue", label: "Revenue", icon: CircleDollarSign },
+  { href: "/management", label: "Management", icon: FolderKanban },
   { href: "/import", label: "Import data", icon: FileUp },
   { href: "/settings", label: "Settings", icon: Settings2 },
 ];
